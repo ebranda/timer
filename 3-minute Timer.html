@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="3-Min Timer">
+<title>3-Minute Timer</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif;
+    background: #f2f2f7;
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 2rem 1rem;
+    gap: 2.5rem;
+    color: #1c1c1e;
+  }
+  h1 {
+    font-size: 17px;
+    font-weight: 600;
+    color: #8e8e93;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  .ring-wrap {
+    position: relative;
+    width: 220px;
+    height: 220px;
+  }
+  .ring-wrap svg { transform: rotate(-90deg); }
+  #ring {
+    transition: stroke-dashoffset 0.5s ease, stroke 0.4s;
+  }
+  .center {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+  }
+  #display {
+    font-size: 52px;
+    font-weight: 300;
+    letter-spacing: -2px;
+    font-variant-numeric: tabular-nums;
+  }
+  #sublabel {
+    font-size: 13px;
+    color: #8e8e93;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+  .buttons {
+    display: flex;
+    gap: 16px;
+  }
+  button {
+    border: none;
+    border-radius: 14px;
+    font-size: 17px;
+    font-weight: 600;
+    cursor: pointer;
+    padding: 14px 32px;
+    transition: opacity 0.15s, transform 0.1s;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button:active { transform: scale(0.96); opacity: 0.85; }
+  #startBtn { background: #007aff; color: #fff; }
+  #startBtn:disabled { background: #aeaeb2; }
+  #resetBtn { background: #e5e5ea; color: #1c1c1e; }
+  #log {
+    width: 100%;
+    max-width: 300px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 90px;
+  }
+  .log-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 14px;
+    color: #3a3a3c;
+    background: #fff;
+    border-radius: 10px;
+    padding: 10px 14px;
+  }
+  .dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+</style>
+</head>
+<body>
+
+<h1>3-Minute Timer</h1>
+
+<div class="ring-wrap">
+  <svg width="220" height="220">
+    <circle cx="110" cy="110" r="96" fill="none" stroke="#e5e5ea" stroke-width="10"/>
+    <circle id="ring" cx="110" cy="110" r="96" fill="none" stroke="#007aff" stroke-width="10"
+      stroke-dasharray="603" stroke-dashoffset="0" stroke-linecap="round"/>
+  </svg>
+  <div class="center">
+    <span id="display">3:00</span>
+    <span id="sublabel">ready</span>
+  </div>
+</div>
+
+<div class="buttons">
+  <button id="startBtn" onclick="startTimer()">Start</button>
+  <button id="resetBtn" onclick="resetTimer()">Reset</button>
+</div>
+
+<div id="log"></div>
+
+<script>
+const TOTAL = 180;
+let remaining = TOTAL;
+let interval = null;
+let ctx = null;
+
+function getCtx() {
+  if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+  return ctx;
+}
+
+function beep(freq, dur, vol, delay) {
+  const ac = getCtx();
+  delay = delay || 0;
+  const osc = ac.createOscillator();
+  const gain = ac.createGain();
+  osc.connect(gain);
+  gain.connect(ac.destination);
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(freq, ac.currentTime + delay);
+  gain.gain.setValueAtTime(vol || 0.4, ac.currentTime + delay);
+  gain.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + delay + dur);
+  osc.start(ac.currentTime + delay);
+  osc.stop(ac.currentTime + delay + dur + 0.05);
+}
+
+function minuteBeep() {
+  beep(880, 0.3, 0.5);
+}
+
+function alarmSequence() {
+  [0, 0.35, 0.7, 1.05, 1.4].forEach(t => beep(1040, 0.28, 0.55, t));
+}
+
+function addLog(msg, color) {
+  const el = document.getElementById('log');
+  const row = document.createElement('div');
+  row.className = 'log-row';
+  row.innerHTML = '<div class="dot" style="background:' + color + '"></div>' + msg;
+  el.appendChild(row);
+}
+
+function updateRing(rem) {
+  const pct = rem / TOTAL;
+  const ring = document.getElementById('ring');
+  ring.style.strokeDashoffset = 603 * (1 - pct);
+  ring.style.stroke = rem <= 30 ? '#ff3b30' : rem <= 60 ? '#ff9500' : '#007aff';
+  document.getElementById('display').style.color = rem <= 30 ? '#ff3b30' : '#1c1c1e';
+}
+
+function fmt(s) {
+  return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+}
+
+function startTimer() {
+  if (interval) return;
+  getCtx().resume();
+  document.getElementById('startBtn').disabled = true;
+  document.getElementById('sublabel').textContent = 'running';
+
+  interval = setInterval(() => {
+    remaining--;
+    document.getElementById('display').textContent = fmt(remaining);
+    updateRing(remaining);
+
+    if (remaining === 120) {
+      minuteBeep();
+      addLog('1 minute elapsed — beep!', '#007aff');
+    }
+    if (remaining === 60) {
+      minuteBeep();
+      addLog('2 minutes elapsed — beep!', '#ff9500');
+    }
+    if (remaining <= 0) {
+      clearInterval(interval);
+      interval = null;
+      document.getElementById('display').textContent = '0:00';
+      document.getElementById('sublabel').textContent = 'done!';
+      document.getElementById('startBtn').textContent = 'Restart';
+      document.getElementById('startBtn').disabled = false;
+      addLog('3 minutes — alarm!', '#ff3b30');
+      alarmSequence();
+    }
+  }, 1000);
+}
+
+function resetTimer() {
+  clearInterval(interval);
+  interval = null;
+  remaining = TOTAL;
+  document.getElementById('display').textContent = '3:00';
+  document.getElementById('display').style.color = '#1c1c1e';
+  document.getElementById('sublabel').textContent = 'ready';
+  document.getElementById('startBtn').textContent = 'Start';
+  document.getElementById('startBtn').disabled = false;
+  document.getElementById('log').innerHTML = '';
+  updateRing(TOTAL);
+  if (ctx) { ctx.close(); ctx = null; }
+}
+</script>
+</body>
+</html>
